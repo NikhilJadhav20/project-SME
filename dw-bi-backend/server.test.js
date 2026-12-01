@@ -4,7 +4,15 @@ const fs = require("node:fs");
 const path = require("node:path");
 const XLSX = require("xlsx");
 const mongoose = require("mongoose");
-const { app, createExcelWorkbookBuffer, parseFile, parseFileBuffer, summarizeData } = require("./server");
+const {
+  app,
+  createExcelWorkbookBuffer,
+  createWhatsAppMessagePayload,
+  normalizeWhatsAppRecipient,
+  parseFile,
+  parseFileBuffer,
+  summarizeData,
+} = require("./server");
 const {
   createCredentialCipher,
   extractApiRows,
@@ -57,6 +65,18 @@ test("exports all dataset rows to an Excel workbook", () => {
   const workbook = XLSX.read(buffer, { type: "buffer" });
   const rows = XLSX.utils.sheet_to_json(workbook.Sheets.Data);
   assert.deepEqual(rows, [{ product: "A", revenue: 1200 }, { product: "B", revenue: 800 }]);
+});
+
+test("validates WhatsApp numbers and builds a branded document message", () => {
+  assert.equal(normalizeWhatsAppRecipient("+1 (415) 555-2671"), "14155552671");
+  assert.equal(normalizeWhatsAppRecipient("9876543210"), null);
+  assert.equal(normalizeWhatsAppRecipient("not-a-number"), null);
+
+  const message = createWhatsAppMessagePayload("14155552671", "media-123", "sme-datawise-report.pdf");
+  assert.equal(message.type, "document");
+  assert.equal(message.to, "14155552671");
+  assert.equal(message.document.id, "media-123");
+  assert.match(message.document.caption, /SME DataWise/);
 });
 
 test("extracts rows from common REST response shapes and rejects malformed data", () => {

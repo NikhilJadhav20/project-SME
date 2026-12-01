@@ -116,3 +116,55 @@ test('verifies signup with the code sent by email', async () => {
   expect(await screen.findByRole('heading', { name: /what should your dashboard help you understand/i })).toBeInTheDocument();
   expect(localStorage.getItem('datawise-token')).toBe('verified-session');
 });
+
+test('allows an email-verified account to sign out and sign in again', async () => {
+  localStorage.clear();
+  let loginRequest;
+  const account = { id: 'returning-user', name: 'Returning User', email: 'returning@example.com' };
+  const loginSession = { token: 'returning-session', user: account };
+  global.fetch = jest.fn((url, options = {}) => {
+    if (url.endsWith('/api/health')) {
+      return Promise.resolve({ ok: true, json: async () => ({ database: 'connected' }) });
+    }
+    if (url.endsWith('/api/auth/signup')) {
+      return Promise.resolve({ ok: true, json: async () => ({ verificationRequired: true, email: account.email }) });
+    }
+    if (url.endsWith('/api/auth/verify-email')) {
+      return Promise.resolve({ ok: true, json: async () => ({ token: 'created-session', user: account }) });
+    }
+    if (url.endsWith('/api/auth/logout')) {
+      return Promise.resolve({ ok: true, status: 204 });
+    }
+    if (url.endsWith('/api/auth/login')) {
+      loginRequest = options;
+      return Promise.resolve({ ok: true, json: async () => loginSession });
+    }
+    if (url.endsWith('/api/auth/me')) {
+      return Promise.resolve({ ok: true, json: async () => ({ user: account }) });
+    }
+    return Promise.resolve({ ok: true, json: async () => [] });
+  });
+
+  render(<App />);
+  fireEvent.click(await screen.findByRole('button', { name: /create account/i }));
+  fireEvent.change(screen.getByLabelText(/full name/i), { target: { value: account.name } });
+  fireEvent.change(screen.getByLabelText(/email address/i), { target: { value: account.email } });
+  fireEvent.change(screen.getByLabelText('Password', { selector: 'input' }), { target: { value: 'password123' } });
+  fireEvent.click(screen.getByRole('button', { name: /create account/i }));
+  fireEvent.change(await screen.findByLabelText(/email verification code/i), { target: { value: '123456' } });
+  fireEvent.click(screen.getByRole('button', { name: /verify code/i }));
+
+  fireEvent.click(await screen.findByRole('button', { name: /skip for now/i }));
+  await screen.findByText(/your general business command center/i);
+  fireEvent.click(screen.getByRole('button', { name: /sign out/i }));
+  await screen.findByRole('heading', { name: /sign in to your workspace/i });
+
+  fireEvent.change(screen.getByLabelText(/email address/i), { target: { value: account.email } });
+  fireEvent.change(screen.getByLabelText('Password', { selector: 'input' }), { target: { value: 'password123' } });
+  fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+
+  await waitFor(() => expect(loginRequest).toBeDefined());
+  expect(JSON.parse(loginRequest.body)).toMatchObject({ email: account.email, password: 'password123' });
+  expect(await screen.findByText(/your general business command center/i)).toBeInTheDocument();
+  expect(localStorage.getItem('datawise-token')).toBe('returning-session');
+});

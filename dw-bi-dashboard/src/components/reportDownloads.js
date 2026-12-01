@@ -1,3 +1,5 @@
+const DEFAULT_BUSINESS_NAME = "SME DataWise";
+
 function getReportBlocks(content) {
   return content
     .split(/\r?\n/)
@@ -22,8 +24,9 @@ function getReportBlocks(content) {
     .filter((block) => block.text);
 }
 
-function reportFilename(extension) {
-  return `datawise-report-${new Date().toISOString().slice(0, 10)}.${extension}`;
+function reportFilename(extension, businessName = DEFAULT_BUSINESS_NAME) {
+  const businessSlug = businessName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return `${businessSlug || "business"}-report-${new Date().toISOString().slice(0, 10)}.${extension}`;
 }
 
 function pdfSafeText(text) {
@@ -81,7 +84,8 @@ export function getReportChartMetrics(analysis, metricNames = [], content = "") 
     .map((match) => ({ label: match[1].trim(), value: Number(match[2].replace(/[,%]/g, "")) }));
 }
 
-export async function downloadReportAsPdf(content, analysis, metricNames = []) {
+export async function downloadReportAsPdf(content, analysis, metricNames = [], options = {}) {
+  const { download = true, businessName = DEFAULT_BUSINESS_NAME } = options;
   const { jsPDF } = await import("jspdf");
   const pdf = new jsPDF({ unit: "pt", format: "a4" });
   const margin = 48;
@@ -98,7 +102,7 @@ export async function downloadReportAsPdf(content, analysis, metricNames = []) {
   pdf.setTextColor(158, 184, 245);
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(9);
-  pdf.text("DATAWISE  /  EXECUTIVE REPORT", margin, 48);
+  pdf.text(`${businessName.toUpperCase()}  /  EXECUTIVE REPORT`, margin, 48);
   pdf.setTextColor(255, 255, 255);
   pdf.setFontSize(25);
   pdf.text("Executive data brief", margin, 91);
@@ -192,18 +196,23 @@ export async function downloadReportAsPdf(content, analysis, metricNames = []) {
     pdf.setFont("helvetica", "normal");
     pdf.setFontSize(8);
     pdf.setTextColor(132, 145, 167);
-    pdf.text("CONFIDENTIAL  ·  DATAWISE BI", margin, pageHeight - 20);
+    pdf.text(`CONFIDENTIAL  ·  ${businessName.toUpperCase()}`, margin, pageHeight - 20);
     pdf.text(`${page} / ${pageCount}`, pageWidth - margin, pageHeight - 20, { align: "right" });
   }
-  pdf.save(reportFilename("pdf"));
+  if (download) {
+    pdf.save(reportFilename("pdf", businessName));
+    return undefined;
+  }
+  return pdf.output("blob");
 }
 
-export async function downloadReportAsDocx(content, analysis, metricNames = []) {
+export async function downloadReportAsDocx(content, analysis, metricNames = [], options = {}) {
+  const { download = true, businessName = DEFAULT_BUSINESS_NAME } = options;
   const { Document, HeadingLevel, Packer, Paragraph, TextRun, Footer, AlignmentType } = await import("docx");
   const chartMetrics = getReportChartMetrics(analysis, metricNames, content);
   const children = [
     new Paragraph({
-      children: [new TextRun({ text: "DATAWISE  /  EXECUTIVE REPORT", bold: true, color: "3568E7", size: 20 })],
+      children: [new TextRun({ text: `${businessName.toUpperCase()}  /  EXECUTIVE REPORT`, bold: true, color: "3568E7", size: 20 })],
       spacing: { after: 220 },
       border: { bottom: { color: "37D6A2", space: 8, style: "single", size: 16 } },
     }),
@@ -274,7 +283,7 @@ export async function downloadReportAsDocx(content, analysis, metricNames = []) 
         default: new Footer({
           children: [new Paragraph({
             alignment: AlignmentType.CENTER,
-            children: [new TextRun({ text: "CONFIDENTIAL  ·  DATAWISE BI", color: "8491A7", size: 16 })],
+            children: [new TextRun({ text: `CONFIDENTIAL  ·  ${businessName.toUpperCase()}`, color: "8491A7", size: 16 })],
           })],
         }),
       },
@@ -282,21 +291,23 @@ export async function downloadReportAsDocx(content, analysis, metricNames = []) 
     }],
   });
   const blob = await Packer.toBlob(doc);
+  if (!download) return blob;
   const link = window.document.createElement("a");
   link.href = URL.createObjectURL(blob);
-  link.download = reportFilename("docx");
+  link.download = reportFilename("docx", businessName);
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(link.href), 0);
 }
 
-export async function downloadReportAsPptx(content, analysis, metricNames = []) {
+export async function downloadReportAsPptx(content, analysis, metricNames = [], options = {}) {
+  const { download = true, businessName = DEFAULT_BUSINESS_NAME } = options;
   const PptxGenJS = (await import("pptxgenjs")).default;
   const pptx = new PptxGenJS();
   pptx.layout = "LAYOUT_WIDE";
-  pptx.author = "Datawise BI";
-  pptx.subject = "Generated Datawise report";
-  pptx.title = "Datawise Executive Report";
-  pptx.company = "Datawise";
+  pptx.author = businessName;
+  pptx.subject = `Generated ${businessName} report`;
+  pptx.title = `${businessName} Executive Report`;
+  pptx.company = businessName;
   pptx.lang = "en-US";
 
   const blocks = getReportBlocks(content);
@@ -322,7 +333,7 @@ export async function downloadReportAsPptx(content, analysis, metricNames = []) 
   const cover = pptx.addSlide();
   cover.background = { color: "102044" };
   cover.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.333, h: 0.16, line: { color: "37D6A2", transparency: 100 }, fill: { color: "37D6A2" } });
-  cover.addText("DATAWISE  /  EXECUTIVE REPORT", {
+  cover.addText(`${businessName.toUpperCase()}  /  EXECUTIVE REPORT`, {
     x: 0.75, y: 0.7, w: 11.8, h: 0.3, fontFace: "Aptos", fontSize: 10,
     bold: true, color: "9EB8F5", charSpacing: 1.5,
   });
@@ -336,7 +347,7 @@ export async function downloadReportAsPptx(content, analysis, metricNames = []) 
   });
   cover.addShape(pptx.ShapeType.roundRect, { x: 0.78, y: 3.55, w: 2.15, h: 0.52, rectRadius: 0.08, line: { color: "3265E8", transparency: 100 }, fill: { color: "3265E8" } });
   cover.addText(new Date().toLocaleDateString(), { x: 0.9, y: 3.7, w: 1.9, h: 0.18, fontFace: "Aptos", fontSize: 11, bold: true, color: "FFFFFF", align: "center" });
-  cover.addText("CONFIDENTIAL  ·  DATAWISE BI", { x: 0.78, y: 6.9, w: 6, h: 0.2, fontFace: "Aptos", fontSize: 8, bold: true, color: "8293B2", charSpacing: 1 });
+  cover.addText(`CONFIDENTIAL  ·  ${businessName.toUpperCase()}`, { x: 0.78, y: 6.9, w: 6, h: 0.2, fontFace: "Aptos", fontSize: 8, bold: true, color: "8293B2", charSpacing: 1 });
   cover.addText(`1 / ${totalSlides}`, { x: 11.8, y: 7.1, w: 0.8, h: 0.2, align: "right", fontFace: "Aptos", fontSize: 8, color: "8293B2" });
 
   if (chartMetrics.length) {
@@ -411,7 +422,7 @@ export async function downloadReportAsPptx(content, analysis, metricNames = []) 
   chunks.forEach((chunk, index) => {
     const slide = pptx.addSlide();
     slide.background = { color: "F7F9FC" };
-    slide.addText("DATAWISE  /  EXECUTIVE REPORT", {
+    slide.addText(`${businessName.toUpperCase()}  /  EXECUTIVE REPORT`, {
       x: 0.55, y: 0.35, w: 12.2, h: 0.25, fontFace: "Aptos", fontSize: 9,
       bold: true, color: "3568E7", charSpacing: 1.4,
     });
@@ -462,7 +473,7 @@ export async function downloadReportAsPptx(content, analysis, metricNames = []) 
       x: 0.62, y: 7.02, w: 12.05, h: 0,
       line: { color: "E2E8F2", width: 0.7 },
     });
-    slide.addText("CONFIDENTIAL  ·  DATAWISE BI", {
+    slide.addText(`CONFIDENTIAL  ·  ${businessName.toUpperCase()}`, {
       x: 0.65, y: 7.12, w: 5, h: 0.16, fontFace: "Aptos",
       fontSize: 8, bold: true, color: "8491A7", charSpacing: 0.8,
     });
@@ -472,5 +483,9 @@ export async function downloadReportAsPptx(content, analysis, metricNames = []) 
     });
   });
 
-  await pptx.writeFile({ fileName: reportFilename("pptx") });
+  if (download) {
+    await pptx.writeFile({ fileName: reportFilename("pptx", businessName) });
+    return undefined;
+  }
+  return pptx.write({ outputType: "blob" });
 }

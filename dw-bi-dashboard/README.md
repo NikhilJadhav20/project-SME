@@ -33,6 +33,17 @@ The backend `.env.example` documents SMTP and optional AI provider settings, plu
 - Data history can reopen datasets, preview uploaded rows, and delete an individual upload or older/all uploads together with related chats and reports.
 - Dashboard navigation and KPI cards reflect only the active workspace's selected metrics; saved uploads restore when that workspace is opened again. Use **Edit** beside the workspace selector to change its metrics, or **＋ New** to set up another domain.
 - AI reports can be downloaded as PDF, Word, or PowerPoint; exports include branded headings, bold section titles, selected-metric summaries and visual comparisons, with PowerPoint also providing a full-slide chart and recommendation pages.
+- AI reports can also be sent as PDF, Word, or PowerPoint to an opted-in WhatsApp number. The report file and caption use the configured business name; the actual sender name is the approved WhatsApp Business profile name.
+
+## WhatsApp report delivery
+
+To enable **Send on WhatsApp** for AI reports, configure these backend-only values in `dw-bi-backend/.env`:
+
+- `WHATSAPP_ACCESS_TOKEN`: a Cloud API access token with `whatsapp_business_messaging` permission.
+- `WHATSAPP_PHONE_NUMBER_ID`: the sending number's ID from Meta WhatsApp API Setup (not the displayed phone number).
+- `WHATSAPP_BUSINESS_NAME=SME DataWise` and `WHATSAPP_GRAPH_API_VERSION=v27.0`.
+
+The recipient must have opted in. Without a configured template, Meta permits a regular document message only while the recipient's 24-hour customer-service window is open. To start a new conversation outside that window, create and get approval for a WhatsApp template with a document header, then set `WHATSAPP_TEMPLATE_NAME` and `WHATSAPP_TEMPLATE_LANGUAGE` in the backend `.env`. The approved display name must be set in WhatsApp Manager; this app cannot change it per message. Restart the backend after changing these values, and never put the access token in the frontend or share it in chat.
 
 ## Live REST API data
 

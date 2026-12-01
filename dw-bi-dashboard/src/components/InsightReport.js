@@ -4,6 +4,23 @@ import {
   downloadReportAsPdf,
   downloadReportAsPptx,
 } from "./reportDownloads";
+import { API_URL } from "../config";
+
+const whatsappFormats = {
+  pdf: { label: "PDF", extension: "pdf", mimeType: "application/pdf", create: downloadReportAsPdf },
+  docx: {
+    label: "Word",
+    extension: "docx",
+    mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    create: downloadReportAsDocx,
+  },
+  pptx: {
+    label: "PowerPoint",
+    extension: "pptx",
+    mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    create: downloadReportAsPptx,
+  },
+};
 
 const money = (value) => {
   const number = Number(String(value).replace(/[^\d.-]/g, ""));
@@ -31,8 +48,14 @@ function cleanLine(line) {
   return line.replace(/^[-*•\d.)]+\s*/, "").replace(/\*\*/g, "").replace(/`/g, "").trim();
 }
 
-function InsightReport({ content, analysis, metricNames, reportId, createdAt }) {
+function InsightReport({ content, analysis, metricNames, reportId, createdAt, token, businessName = "SME DataWise" }) {
   const [exportState, setExportState] = useState("");
+  const [whatsappOpen, setWhatsappOpen] = useState(false);
+  const [whatsappNumber, setWhatsappNumber] = useState("");
+  const [whatsappFormat, setWhatsappFormat] = useState("pdf");
+  const [whatsappConsent, setWhatsappConsent] = useState(false);
+  const [whatsappBusy, setWhatsappBusy] = useState(false);
+  const [whatsappState, setWhatsappState] = useState("");
   const metrics = extractMetrics(content);
   const lines = content.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const sections = [];
@@ -65,6 +88,43 @@ function InsightReport({ content, analysis, metricNames, reportId, createdAt }) 
       setExportState(`Could not create ${format}. Please try again.`);
     }
   };
+  const sendReportToWhatsApp = async (event) => {
+    event.preventDefault();
+    const recipient = whatsappNumber.replace(/[^\d+]/g, "");
+    if (!/^\+[1-9]\d{7,14}$/.test(recipient)) {
+      setWhatsappState("Enter a valid international phone number with + and country code, such as +91 9876543210.");
+      return;
+    }
+    if (!whatsappConsent) {
+      setWhatsappState("Confirm that the recipient agreed to receive this report on WhatsApp.");
+      return;
+    }
+    setWhatsappBusy(true);
+    setWhatsappState("Preparing and sending the report…");
+    try {
+      const selectedFormat = whatsappFormats[whatsappFormat];
+      const blob = await selectedFormat.create(content, analysis, metricNames, { download: false, businessName });
+      if (!(blob instanceof Blob)) throw new Error("Could not prepare the report file.");
+      const businessSlug = businessName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "business";
+      const filename = `${businessSlug}-report-${new Date().toISOString().slice(0, 10)}.${selectedFormat.extension}`;
+      const formData = new FormData();
+      formData.append("recipient", recipient);
+      formData.append("consent", "true");
+      formData.append("report", new File([blob], filename, { type: selectedFormat.mimeType }));
+      const response = await fetch(`${API_URL}/api/reports/whatsapp`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "WhatsApp could not send the report.");
+      setWhatsappState(`WhatsApp accepted the ${selectedFormat.label} report for sending to ${recipient}.`);
+    } catch (error) {
+      setWhatsappState(error.message || "Could not send this report to WhatsApp.");
+    } finally {
+      setWhatsappBusy(false);
+    }
+  };
   const generatedLabel = createdAt && Number.isFinite(Date.parse(createdAt))
     ? `Generated ${new Date(createdAt).toLocaleString()}`
     : "Generated from your uploaded dataset";
@@ -85,6 +145,45 @@ function InsightReport({ content, analysis, metricNames, reportId, createdAt }) 
       </div>
       <span className="report-export-status" role="status" aria-live="polite">{exportState}</span>
     </div>
+    {token && <div className="report-whatsapp">
+      {!whatsappOpen
+        ? <button className="report-whatsapp-open" type="button" onClick={() => setWhatsappOpen(true)}>Send on WhatsApp</button>
+        : <form className="report-whatsapp-form" onSubmit={sendReportToWhatsApp}>
+          <label>
+            WhatsApp number
+            <input
+              type="tel"
+              value={whatsappNumber}
+              onChange={(event) => setWhatsappNumber(event.target.value)}
+              placeholder="+91 9876543210"
+              autoComplete="tel"
+              required
+            />
+          </label>
+          <label>
+            File format
+            <select value={whatsappFormat} onChange={(event) => setWhatsappFormat(event.target.value)}>
+              <option value="pdf">PDF</option>
+              <option value="docx">Word (.docx)</option>
+              <option value="pptx">PowerPoint (.pptx)</option>
+            </select>
+          </label>
+          <label className="report-whatsapp-consent">
+            <input
+              type="checkbox"
+              checked={whatsappConsent}
+              onChange={(event) => setWhatsappConsent(event.target.checked)}
+            />
+            The recipient has agreed to receive this report on WhatsApp.
+          </label>
+          <p>Sent by the SME DataWise WhatsApp Business profile. Use the country code; Meta may require an approved template if the recipient has not messaged the business in the last 24 hours.</p>
+          <div className="report-whatsapp-actions">
+            <button type="submit" disabled={whatsappBusy || !whatsappConsent}>{whatsappBusy ? "Sending…" : "Send report"}</button>
+            <button type="button" onClick={() => { setWhatsappOpen(false); setWhatsappState(""); }} disabled={whatsappBusy}>Cancel</button>
+          </div>
+          <span className="report-export-status" role="status" aria-live="polite">{whatsappState}</span>
+        </form>}
+    </div>}
   </div>;
 }
 

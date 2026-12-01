@@ -104,7 +104,7 @@ function ChatPanel({ analysis, workspace, user, token, onClose }) {
         {messages.map((message, index) => (
           <div className={`chat-message ${message.role}`} key={`${message.role}-${index}`}>
             <span className="chat-avatar">{message.role === "assistant" ? "✦" : "You"}</span>
-            <div className="chat-content">{message.role === "assistant" ? <InsightReport content={message.content} analysis={analysis} metricNames={workspace?.metrics} fileId={analysis?.fileId} reportId={message.reportId} createdAt={message.createdAt} /> : message.content}</div>
+            <div className="chat-content">{message.role === "assistant" ? <InsightReport content={message.content} analysis={analysis} metricNames={workspace?.metrics} fileId={analysis?.fileId} reportId={message.reportId} createdAt={message.createdAt} token={token} /> : message.content}</div>
           </div>
         ))}
         {busy && <div className="chat-typing">Analyzing your data...</div>}

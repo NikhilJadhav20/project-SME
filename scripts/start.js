@@ -4,9 +4,61 @@ const path = require("node:path");
 const root = path.resolve(__dirname, "..");
 const apiPort = process.env.DATAWISE_API_PORT || "5000";
 const dashboardPort = process.env.DATAWISE_DASHBOARD_PORT || "3000";
-const apiUrl = `http://127.0.0.1:${apiPort}`;
-const dashboardUrl = `http://127.0.0.1:${dashboardPort}`;
+const apiUrl = `http://localhost:${apiPort}`;
+const dashboardUrl = `http://localhost:${dashboardPort}`;
 const children = [];
+
+function openDashboardInChrome() {
+  const possibleChromePaths = [
+    process.env.PROGRAMFILES && path.join(process.env.PROGRAMFILES, "Google", "Chrome", "Application", "chrome.exe"),
+    process.env["PROGRAMFILES(X86)"] && path.join(process.env["PROGRAMFILES(X86)"], "Google", "Chrome", "Application", "chrome.exe"),
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "Google", "Chrome", "Application", "chrome.exe"),
+  ].filter(Boolean);
+
+  const chromePath = possibleChromePaths.find((candidate) => {
+    try {
+      require("node:fs").statSync(candidate).isFile();
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
+  if (chromePath) {
+    const chrome = spawn(chromePath, [dashboardUrl], {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    chrome.unref();
+  } else if (process.platform === "win32") {
+    const opener = spawn("cmd.exe", ["/d", "/c", "start", "", dashboardUrl], {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    opener.unref();
+  } else {
+    const command = process.platform === "darwin" ? "open" : "xdg-open";
+    const opener = spawn(command, [dashboardUrl], {
+      detached: true,
+      stdio: "ignore",
+    });
+    opener.unref();
+  }
+}
+
+async function waitForDashboard(timeoutMs = 30000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const status = await inspectService(dashboardUrl, (_response, body) =>
+      body.includes('<meta name="application-name" content="Datawise"'),
+    );
+    if (status.isExpectedService) return true;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  return false;
+}
 
 async function inspectService(url, isExpectedService) {
   try {
@@ -104,10 +156,16 @@ async function main() {
 
   if (!hasApi && !hasDashboard) {
     console.log(`Both Datawise services are already running:\n- Dashboard: ${dashboardUrl}\n- Backend: ${apiUrl}`);
+    openDashboardInChrome();
     return;
   }
 
   console.log(`Datawise URLs:\n- Dashboard: ${dashboardUrl}\n- Backend: ${apiUrl}`);
+  if (await waitForDashboard()) {
+    openDashboardInChrome();
+  } else {
+    console.error(`Could not open Chrome because the dashboard did not become available at ${dashboardUrl}.`);
+  }
 }
 
 process.on("SIGINT", () => {

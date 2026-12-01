@@ -28,9 +28,7 @@ const sourceSyncsInProgress = new Set();
 
 const app = express();
 // Configure file storage
-const uploadsDirectory = process.env.VERCEL
-  ? path.join(require("os").tmpdir(), "datawise-uploads")
-  : path.join(__dirname, "uploads");
+const uploadsDirectory = path.join(__dirname, "uploads");
 fs.mkdirSync(uploadsDirectory, { recursive: true });
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
@@ -40,15 +38,38 @@ const storage = multer.diskStorage({
     cb(null, Date.now() + "-" + file.originalname);
   },
 });
+const reportStorage = multer.memoryStorage();
+const reportMimeTypes = {
+  ".pdf": "application/pdf",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+};
 
 const upload = multer({ storage, limits: { fileSize: 10 * 1024 * 1024 }, fileFilter: (req, file, cb) => {
   const allowed = /csv|xlsx|xls|json/i.test(path.extname(file.originalname));
   cb(allowed ? null : new Error("Only CSV, Excel, and JSON files are supported."), allowed);
 } });
+const uploadReport = multer({
+  storage: reportStorage,
+  limits: { fileSize: 16 * 1024 * 1024 },
+  fileFilter(req, file, callback) {
+    const extension = path.extname(file.originalname).toLowerCase();
+    if (reportMimeTypes[extension] !== file.mimetype) {
+      return callback(new Error("Choose a valid PDF, Word (.docx), or PowerPoint (.pptx) report."));
+    }
+    return callback(null, true);
+  },
+});
 const PORT = process.env.PORT || 5000;
 const MONGODB_URI = process.env.MONGODB_URI;
 const MONGODB_DB = process.env.MONGODB_DB || "datawise";
 const MONGODB_RETRY_MS = Number(process.env.MONGODB_RETRY_MS || 15000);
+const WHATSAPP_ACCESS_TOKEN = process.env.WHATSAPP_ACCESS_TOKEN;
+const WHATSAPP_PHONE_NUMBER_ID = process.env.WHATSAPP_PHONE_NUMBER_ID;
+const WHATSAPP_BUSINESS_NAME = (process.env.WHATSAPP_BUSINESS_NAME || "SME DataWise").trim();
+const WHATSAPP_GRAPH_API_VERSION = process.env.WHATSAPP_GRAPH_API_VERSION || "v27.0";
+const WHATSAPP_TEMPLATE_NAME = process.env.WHATSAPP_TEMPLATE_NAME?.trim();
+const WHATSAPP_TEMPLATE_LANGUAGE = process.env.WHATSAPP_TEMPLATE_LANGUAGE || "en_US";
 let reconnectTimer = null;
 let databaseConnectPromise = null;
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
@@ -63,7 +84,7 @@ const SESSION_TTL_DAYS = Number(process.env.SESSION_TTL_DAYS || 7);
 const EMAIL_VERIFICATION_TTL_HOURS = Number(process.env.EMAIL_VERIFICATION_TTL_HOURS || 24);
 const EMAIL_VERIFICATION_HANDOFF_TTL_MS = 24 * 60 * 60 * 1000;
 const EMAIL_VERIFICATION_COOLDOWN_MS = 60 * 1000;
-const EMAIL_VERIFICATION_BASE_URL = (process.env.FRONTEND_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL && `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`) || (process.env.VERCEL_URL && `https://${process.env.VERCEL_URL}`) || process.env.RENDER_EXTERNAL_URL || process.env.CORS_ORIGIN?.split(",")[0] || "http://localhost:3000").replace(/\/+$/, "");
+const EMAIL_VERIFICATION_BASE_URL = (process.env.FRONTEND_URL || process.env.RENDER_EXTERNAL_URL || process.env.CORS_ORIGIN?.split(",")[0] || "http://localhost:3000").replace(/\/+$/, "");
 const SMTP_HOST = process.env.SMTP_HOST;
 const SMTP_USER = process.env.SMTP_USER;
 const SMTP_PASS = process.env.SMTP_PASS;
@@ -152,7 +173,7 @@ const dataSourceSchema = new mongoose.Schema({
 dataSourceSchema.index({ userId: 1, workspaceId: 1 }, { unique: true });
 const DataSource = mongoose.models.DataSource || mongoose.model("DataSource", dataSourceSchema);
 // Middleware
-const allowedOrigins = [...(process.env.CORS_ORIGIN || "http://localhost:3000,http://localhost:3001").split(","), process.env.RENDER_EXTERNAL_URL, process.env.VERCEL_URL && `https://${process.env.VERCEL_URL}`, process.env.VERCEL_PROJECT_PRODUCTION_URL && `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`]
+const allowedOrigins = [...(process.env.CORS_ORIGIN || "http://localhost:3000,http://localhost:3001,http://127.0.0.1:3000,http://127.0.0.1:3001").split(","), process.env.RENDER_EXTERNAL_URL]
   .filter(Boolean)
   .map((origin) => origin.trim())
   .filter(Boolean);
@@ -243,6 +264,53 @@ function databaseRequired(res) {
     return false;
   }
   return true;
+}
+
+function normalizeWhatsAppRecipient(value) {
+  if (typeof value !== "string") return null;
+  const phone = value.trim().replace(/[\s().-]/g, "");
+  if (!/^\+[1-9]\d{7,14}$/.test(phone)) return null;
+  return phone.slice(1);
+}
+
+function createWhatsAppMessagePayload(recipient, mediaId, filename) {
+  if (WHATSAPP_TEMPLATE_NAME) {
+    return {
+      messaging_product: "whatsapp",
+      to: recipient,
+      type: "template",
+      template: {
+        name: WHATSAPP_TEMPLATE_NAME,
+        language: { code: WHATSAPP_TEMPLATE_LANGUAGE },
+        components: [{
+          type: "header",
+          parameters: [{
+            type: "document",
+            document: { id: mediaId, filename },
+          }],
+        }],
+      },
+    };
+  }
+  return {
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    to: recipient,
+    type: "document",
+    document: {
+      id: mediaId,
+      filename,
+      caption: `${WHATSAPP_BUSINESS_NAME} | AI-generated business report`,
+    },
+  };
+}
+
+function receiveWhatsAppReport(req, res, next) {
+  uploadReport.single("report")(req, res, (error) => {
+    if (!error) return next();
+    const status = error.code === "LIMIT_FILE_SIZE" ? 413 : 400;
+    return res.status(status).json({ error: error.message || "Could not read the report file." });
+  });
 }
 
 function validateConfiguration() {
@@ -1104,6 +1172,74 @@ app.get("/api/reports", requireAuth, async (req, res) => {
   return res.json(reports);
 });
 
+app.post("/api/reports/whatsapp", requireAuth, (req, res, next) => {
+  if (!WHATSAPP_ACCESS_TOKEN || !WHATSAPP_PHONE_NUMBER_ID) {
+    return res.status(503).json({
+      error: "WhatsApp Cloud API is not configured. Set WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID in the backend .env.",
+    });
+  }
+  if (!/^\d+$/.test(WHATSAPP_PHONE_NUMBER_ID) || !/^v\d+\.\d+$/.test(WHATSAPP_GRAPH_API_VERSION)) {
+    return res.status(503).json({ error: "WhatsApp Cloud API settings are invalid. Check the phone number ID and Graph API version." });
+  }
+  return next();
+}, receiveWhatsAppReport, async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: "Select a PDF, Word, or PowerPoint report to send." });
+  const recipient = normalizeWhatsAppRecipient(req.body.recipient);
+  if (!recipient) return res.status(400).json({ error: "Enter a valid WhatsApp number with its country code." });
+  if (req.body.consent !== "true") {
+    return res.status(400).json({ error: "Confirm that the recipient agreed to receive this report on WhatsApp." });
+  }
+
+  const extension = path.extname(req.file.originalname).toLowerCase();
+  const mimeType = reportMimeTypes[extension];
+  if (!mimeType || req.file.mimetype !== mimeType) {
+    return res.status(400).json({ error: "The report must be a PDF, Word (.docx), or PowerPoint (.pptx) file." });
+  }
+  const filename = path.basename(req.file.originalname).replace(/[\r\n"]/g, "_").slice(0, 120);
+  const graphUrl = `https://graph.facebook.com/${WHATSAPP_GRAPH_API_VERSION}/${WHATSAPP_PHONE_NUMBER_ID}`;
+
+  try {
+    const mediaForm = new FormData();
+    mediaForm.append("messaging_product", "whatsapp");
+    mediaForm.append("type", mimeType);
+    mediaForm.append("file", new Blob([req.file.buffer], { type: mimeType }), filename);
+    const mediaResponse = await fetch(`${graphUrl}/media`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${WHATSAPP_ACCESS_TOKEN}` },
+      body: mediaForm,
+      signal: AbortSignal.timeout(20000),
+    });
+    const mediaResult = await mediaResponse.json().catch(() => ({}));
+    if (!mediaResponse.ok || typeof mediaResult.id !== "string") {
+      const providerError = mediaResult.error;
+      const detail = providerError?.message || "WhatsApp rejected the report file.";
+      console.error("WhatsApp media upload failed:", providerError?.code || mediaResponse.status);
+      return res.status(502).json({ error: `WhatsApp media upload failed: ${detail}` });
+    }
+
+    const messageResponse = await fetch(`${graphUrl}/messages`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${WHATSAPP_ACCESS_TOKEN}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(createWhatsAppMessagePayload(recipient, mediaResult.id, filename)),
+      signal: AbortSignal.timeout(20000),
+    });
+    const messageResult = await messageResponse.json().catch(() => ({}));
+    if (!messageResponse.ok || !Array.isArray(messageResult.messages) || !messageResult.messages[0]?.id) {
+      const providerError = messageResult.error;
+      const detail = providerError?.message || "WhatsApp did not accept the report message.";
+      console.error("WhatsApp report send failed:", providerError?.code || messageResponse.status);
+      return res.status(502).json({ error: `WhatsApp could not send the report: ${detail}` });
+    }
+    return res.json({ ok: true, messageId: messageResult.messages[0].id });
+  } catch (error) {
+    console.error("WhatsApp report request failed:", error.message);
+    return res.status(502).json({ error: "Could not connect to WhatsApp Cloud API. Check server network and WhatsApp settings." });
+  }
+});
+
 app.delete("/api/reports/:reportId", requireAuth, async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.reportId)) return res.status(400).json({ error: "Invalid report id." });
   if (!databaseRequired(res)) return;
@@ -1129,15 +1265,19 @@ async function start() {
   await connectToDatabase();
 }
 
-async function serverlessHandler(req, res) {
-  await connectToDatabase();
-  return app(req, res);
-}
-
 if (require.main === module) {
   start().catch((error) => {
     console.error(error.message);
     process.exitCode = 1;
   });
 }
-module.exports = { app, createExcelWorkbookBuffer, parseFile, parseFileBuffer, serverlessHandler, summarizeData, validateConfiguration };
+module.exports = {
+  app,
+  createExcelWorkbookBuffer,
+  createWhatsAppMessagePayload,
+  normalizeWhatsAppRecipient,
+  parseFile,
+  parseFileBuffer,
+  summarizeData,
+  validateConfiguration,
+};

@@ -64,10 +64,26 @@
 .report-export-buttons button:hover { border-color: #3568e7; background: #f3f7ff; }
 .report-export-buttons button:focus-visible { outline: 2px solid #3568e7; outline-offset: 2px; }
 .report-export-status { color: #7c899d; font-size: 10px; }
+.report-whatsapp { width: 100%; margin-top: 10px; }
+.report-whatsapp-open, .report-whatsapp-actions button { min-height: 32px; padding: 0 12px; border: 1px solid #dce4f0; border-radius: 6px; color: #24734f; background: #f1fbf6; font: 600 11px 'DM Sans'; cursor: pointer; }
+.report-whatsapp-open:hover, .report-whatsapp-actions button:hover:not(:disabled) { border-color: #35b885; background: #e6f8ef; }
+.report-whatsapp-form { display: grid; gap: 9px; max-width: 360px; margin-top: 8px; padding: 12px; border: 1px solid #dce4f0; border-radius: 8px; background: #f8fafc; }
+.report-whatsapp-form > label { display: grid; gap: 4px; color: #52617a; font-size: 11px; font-weight: 600; }
+.report-whatsapp-form input[type="tel"], .report-whatsapp-form select { min-height: 34px; padding: 6px 8px; border: 1px solid #dce4f0; border-radius: 5px; background: #fff; font: 11px 'DM Sans'; }
+.report-whatsapp-form .report-whatsapp-consent { display: flex; align-items: flex-start; gap: 6px; font-weight: 400; }
+.report-whatsapp-consent input { margin: 2px 0 0; }
+.report-whatsapp-form p { margin: 0; color: #7c899d; font-size: 10px; line-height: 1.5; }
+.report-whatsapp-actions { display: flex; gap: 6px; }
+.report-whatsapp-actions button:disabled { opacity: 0.55; cursor: not-allowed; }
 .dark-mode .report-export { border-color: #2b3957; }
 .dark-mode .report-export-label, .dark-mode .report-export-status { color: #aab7cf; }
 .dark-mode .report-export-buttons button { border-color: #33415f; color: #a9c0fa; background: #151f38; }
 .dark-mode .report-export-buttons button:hover { background: #1d2a48; }
+.dark-mode .report-whatsapp-open, .dark-mode .report-whatsapp-actions button { border-color: #315947; color: #9ce0bd; background: #172f2b; }
+.dark-mode .report-whatsapp-form { border-color: #33415f; background: #151f38; }
+.dark-mode .report-whatsapp-form > label { color: #aab7cf; }
+.dark-mode .report-whatsapp-form input[type="tel"], .dark-mode .report-whatsapp-form select { border-color: #33415f; color: #e4ebf6; background: #101a31; }
+.dark-mode .report-whatsapp-form p { color: #aab7cf; }
 @media (max-width: 700px) { .report-metrics { grid-template-columns: repeat(2, 1fr); }.report-sections { grid-template-columns: 1fr; }.insight-report-head { flex-direction: column; }.chat-message { max-width: 100%; } }
 .dark-mode { background: #0d1428; color: #dce5fa; }.dark-mode .topbar, .dark-mode .panel, .dark-mode .kpi-card, .dark-mode .date-control, .dark-mode .sso-button, .dark-mode .data-modal { background: #151f38; border-color: #293653; }.dark-mode .breadcrumb strong, .dark-mode .page-heading h1, .dark-mode .panel h2, .dark-mode .kpi-card > strong, .dark-mode .revenue-total strong, .dark-mode .region-total strong, .dark-mode .profile-copy strong { color: #e8eefc; }.dark-mode .page-subtitle, .dark-mode .panel-heading p, .dark-mode .kpi-top, .dark-mode .kpi-bottom, .dark-mode .region-label, .dark-mode .region-foot, .dark-mode .revenue-total small { color: #94a2bd; }.dark-mode .chat-input, .dark-mode .chat-actions button { background: #10192f; border-color: #33415f; }.dark-mode .chat-input input { background: transparent; color: #dce5fa; }.dark-mode .chat-message { color: #c2cde2; }.dark-mode .text-button, .dark-mode .view-all { color: #88a9ff; }.dark-mode .modal-top h2 { color: #e8eefc; }
 .topbar-add:first-letter { font-size: 18px; }.profile { border: 0; background: transparent; cursor: pointer; text-align: left; }
