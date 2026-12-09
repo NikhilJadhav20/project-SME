@@ -6,7 +6,7 @@ import {
 } from "./reportDownloads";
 import { API_URL } from "../config";
 
-const whatsappFormats = {
+const reportFormats = {
   pdf: { label: "PDF", extension: "pdf", mimeType: "application/pdf", create: downloadReportAsPdf },
   docx: {
     label: "Word",
@@ -56,6 +56,12 @@ function InsightReport({ content, analysis, metricNames, reportId, createdAt, to
   const [whatsappConsent, setWhatsappConsent] = useState(false);
   const [whatsappBusy, setWhatsappBusy] = useState(false);
   const [whatsappState, setWhatsappState] = useState("");
+  const [emailOpen, setEmailOpen] = useState(false);
+  const [emailAddress, setEmailAddress] = useState("");
+  const [emailFormat, setEmailFormat] = useState("pdf");
+  const [emailConsent, setEmailConsent] = useState(false);
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [emailState, setEmailState] = useState("");
   const metrics = extractMetrics(content);
   const lines = content.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const sections = [];
@@ -102,7 +108,7 @@ function InsightReport({ content, analysis, metricNames, reportId, createdAt, to
     setWhatsappBusy(true);
     setWhatsappState("Preparing and sending the report…");
     try {
-      const selectedFormat = whatsappFormats[whatsappFormat];
+      const selectedFormat = reportFormats[whatsappFormat];
       const blob = await selectedFormat.create(content, analysis, metricNames, { download: false, businessName });
       if (!(blob instanceof Blob)) throw new Error("Could not prepare the report file.");
       const businessSlug = businessName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "business";
@@ -123,6 +129,43 @@ function InsightReport({ content, analysis, metricNames, reportId, createdAt, to
       setWhatsappState(error.message || "Could not send this report to WhatsApp.");
     } finally {
       setWhatsappBusy(false);
+    }
+  };
+  const sendReportByEmail = async (event) => {
+    event.preventDefault();
+    const recipient = emailAddress.trim();
+    if (recipient.length > 254 || !/^\S+@\S+\.\S+$/.test(recipient)) {
+      setEmailState("Enter a valid email address.");
+      return;
+    }
+    if (!emailConsent) {
+      setEmailState("Confirm that the recipient agreed to receive this report by email.");
+      return;
+    }
+    setEmailBusy(true);
+    setEmailState("Preparing and sending the report…");
+    try {
+      const selectedFormat = reportFormats[emailFormat];
+      const blob = await selectedFormat.create(content, analysis, metricNames, { download: false, businessName });
+      if (!(blob instanceof Blob)) throw new Error("Could not prepare the report file.");
+      const businessSlug = businessName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "business";
+      const filename = `${businessSlug}-report-${new Date().toISOString().slice(0, 10)}.${selectedFormat.extension}`;
+      const formData = new FormData();
+      formData.append("recipient", recipient);
+      formData.append("consent", "true");
+      formData.append("report", new File([blob], filename, { type: selectedFormat.mimeType }));
+      const response = await fetch(`${API_URL}/api/reports/email`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "Email could not send the report.");
+      setEmailState(`Report sent to ${recipient}.`);
+    } catch (error) {
+      setEmailState(error.message || "Could not email this report.");
+    } finally {
+      setEmailBusy(false);
     }
   };
   const generatedLabel = createdAt && Number.isFinite(Date.parse(createdAt))
@@ -182,6 +225,45 @@ function InsightReport({ content, analysis, metricNames, reportId, createdAt, to
             <button type="button" onClick={() => { setWhatsappOpen(false); setWhatsappState(""); }} disabled={whatsappBusy}>Cancel</button>
           </div>
           <span className="report-export-status" role="status" aria-live="polite">{whatsappState}</span>
+        </form>}
+    </div>}
+    {token && <div className="report-email report-whatsapp">
+      {!emailOpen
+        ? <button className="report-email-open report-whatsapp-open" type="button" onClick={() => setEmailOpen(true)}>Send by email</button>
+        : <form className="report-email-form report-whatsapp-form" onSubmit={sendReportByEmail}>
+          <label>
+            Recipient email
+            <input
+              type="email"
+              value={emailAddress}
+              onChange={(event) => setEmailAddress(event.target.value)}
+              placeholder="name@example.com"
+              autoComplete="email"
+              required
+            />
+          </label>
+          <label>
+            File format
+            <select value={emailFormat} onChange={(event) => setEmailFormat(event.target.value)}>
+              <option value="pdf">PDF</option>
+              <option value="docx">Word (.docx)</option>
+              <option value="pptx">PowerPoint (.pptx)</option>
+            </select>
+          </label>
+          <label className="report-email-consent report-whatsapp-consent">
+            <input
+              type="checkbox"
+              checked={emailConsent}
+              onChange={(event) => setEmailConsent(event.target.checked)}
+            />
+            The recipient has agreed to receive this report by email.
+          </label>
+          <p>Sent from the configured SME DataWise email address. SMTP must be configured on the backend.</p>
+          <div className="report-email-actions report-whatsapp-actions">
+            <button type="submit" disabled={emailBusy || !emailConsent}>{emailBusy ? "Sending…" : "Send report"}</button>
+            <button type="button" onClick={() => { setEmailOpen(false); setEmailState(""); }} disabled={emailBusy}>Cancel</button>
+          </div>
+          <span className="report-export-status" role="status" aria-live="polite">{emailState}</span>
         </form>}
     </div>}
   </div>;

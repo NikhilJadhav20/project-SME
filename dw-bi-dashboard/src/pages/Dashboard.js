@@ -1,47 +1,152 @@
 import React, { useState } from "react";
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area } from "recharts";
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, LineChart, Line, PieChart, Pie, Cell, Legend } from "recharts";
 import Modal from "../components/Modal";
 import { revenueTrend, inventoryData, salesData } from "../data/sampleData";
 
 const regionalData = [{ region: "North", sales: 86, color: "#2e62e8" }, { region: "West", sales: 72, color: "#5e88ee" }, { region: "South", sales: 58, color: "#8faaf3" }, { region: "East", sales: 46, color: "#c4d2f8" }];
 const activity = [{ title: "New order received", detail: "Order #DW-2841 · Sharma Traders", time: "12 min ago", color: "blue" }, { title: "Inventory threshold crossed", detail: "Raw Material X needs attention", time: "48 min ago", color: "orange" }, { title: "Monthly report exported", detail: "Finance report · August 2026", time: "2 hrs ago", color: "green" }];
 const formatCurrency = (value) => `₹${(Number(value) || 0).toLocaleString()}`;
+const chartColors = ["#3568e7", "#825be8", "#35b885", "#ed9b40", "#e36c83", "#41a9bd", "#a48b56", "#718099"];
+const metricPatterns = [
+  { matches: /revenue|income/i, icon: "↗", field: /revenue|sales|income|amount/i },
+  { matches: /customer|user/i, icon: "◯", field: /customer|user|client|email/i },
+  { matches: /operation|project|task/i, icon: "⌁", field: /operation|project|task|order|record/i },
+  { matches: /inventory|asset/i, icon: "□", field: /inventory|asset|stock|quantity|unit/i },
+  { matches: /marketing/i, icon: "◎", field: /marketing|campaign|click|conversion|lead|impression/i },
+  { matches: /quality|compliance/i, icon: "✓", field: /quality|compliance|status|validated/i },
+  { matches: /team performance/i, icon: "✦", field: /performance|productivity|score|team/i },
+];
+
+function parseChartNumber(value) {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  const normalized = String(value ?? "").trim().replace(/[₹,$€£%\s]/g, "");
+  if (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(normalized)) return null;
+  const number = Number(normalized);
+  return Number.isFinite(number) ? number : null;
+}
+
+function getChartData(rows, categoryColumn, valueColumn, identityColumn) {
+  const grouped = new Map();
+  rows.forEach((row, index) => {
+    const category = categoryColumn === "__row__"
+      ? `Row ${index + 1}`
+      : String(row[categoryColumn] ?? "").trim() || "Unspecified";
+    if (valueColumn === "__unique_customers__") {
+      const identity = String(row[identityColumn] ?? "").trim();
+      if (!identity) return;
+      if (!grouped.has(category)) grouped.set(category, new Set());
+      grouped.get(category).add(identity);
+      return;
+    }
+    const value = valueColumn === "__record_count__" ? 1 : parseChartNumber(row[valueColumn]);
+    if (value === null) return;
+    grouped.set(category, (grouped.get(category) || 0) + value);
+  });
+  const values = Array.from(grouped, ([name, value]) => ({ name, value: value instanceof Set ? value.size : value }));
+  const isDateCategory = categoryColumn !== "__row__" && /date|time|month|year/i.test(categoryColumn);
+  if (isDateCategory && values.every((item) => Number.isFinite(Date.parse(item.name)))) {
+    return values.sort((left, right) => Date.parse(left.name) - Date.parse(right.name)).slice(-12);
+  }
+  const sorted = values.sort((left, right) => right.value - left.value);
+  if (sorted.length <= 12) return sorted;
+  const top = sorted.slice(0, 11);
+  const otherTotal = sorted.slice(11).reduce((sum, item) => sum + item.value, 0);
+  return [...top, { name: "Other", value: otherTotal }];
+}
 
 function EmptyDashboard({ onAddData }) {
   return <div className="dashboard-empty"><div className="empty-hero-icon">✦</div><span className="eyebrow">YOUR PRIVATE WORKSPACE</span><h1>Your dashboard is ready for data.</h1><p>Upload a CSV or Excel file and Datawise will build your KPIs, trends, alerts and AI insights here.</p><div className="empty-actions"><button className="primary-button" onClick={onAddData}>＋ Upload your first dataset</button><button className="date-control" onClick={onAddData}>View supported formats →</button></div><div className="empty-benefits"><div><span>01</span><strong>Connect</strong><small>Upload your business data</small></div><div><span>02</span><strong>Analyze</strong><small>AI finds the important signals</small></div><div><span>03</span><strong>Decide</strong><small>Act from one clear view</small></div></div></div>;
 }
 
 function AdaptiveDashboard({ analysis, workspace, onAddData, user, onOpenAI }) {
+  const [chartType, setChartType] = useState("bar");
+  const [categoryColumn, setCategoryColumn] = useState("");
+  const [valueColumn, setValueColumn] = useState("");
   const rows = Array.isArray(analysis?.rows) ? analysis.rows : [];
-  const columns = analysis?.columns || Object.keys(rows[0] || {});
+  const columns = analysis?.columns?.length ? analysis.columns : Object.keys(rows[0] || {});
   const totals = analysis?.totals || {};
   const category = workspace?.category || "Business";
   const metricNames = workspace?.metrics?.length ? workspace.metrics : [];
-  const metricPatterns = [
-    { matches: /revenue|income/i, icon: "↗", field: /revenue|sales|income|amount/i },
-    { matches: /customer|user/i, icon: "◯", field: /customer|user|client|email/i },
-    { matches: /operation|project|task/i, icon: "⌁", field: /operation|project|task|order|record/i },
-    { matches: /inventory|asset/i, icon: "□", field: /inventory|asset|stock|quantity|unit/i },
-    { matches: /marketing/i, icon: "◎", field: /marketing|campaign|click|conversion|lead|impression/i },
-    { matches: /quality|compliance/i, icon: "✓", field: /quality|compliance|status|validated/i },
-    { matches: /team performance/i, icon: "✦", field: /performance|productivity|score|team/i },
-  ];
+  const activeMetric = metricNames.length === 1 ? metricNames[0] : "";
+  const activeMetricDefinition = metricPatterns.find((item) => item.matches.test(activeMetric));
+  const activeMetricColumns = activeMetricDefinition
+    ? columns.filter((column) => activeMetricDefinition.field.test(column))
+    : [];
+  const numericColumns = columns.filter((column) => {
+    const values = rows.map((row) => row[column]).filter((value) => value !== null && value !== undefined && String(value).trim() !== "");
+    return values.length > 0 && values.every((value) => parseChartNumber(value) !== null);
+  });
+  const categoryColumns = columns.filter((column) => !numericColumns.includes(column));
+  const metricNumericColumns = activeMetricDefinition
+    ? numericColumns.filter((column) => activeMetricDefinition.field.test(column))
+    : numericColumns;
+  const customerIdentityColumn = activeMetricDefinition && /customer|user/i.test(activeMetric)
+    ? activeMetricColumns.find((column) => /(?:id|email|name|code|key)$/i.test(column))
+    : "";
+  const categoryHint = /revenue|income/i.test(activeMetric) ? /date|time|month|year/i
+    : /customer|user/i.test(activeMetric) ? /region|segment|country|city|product|category/i
+      : /operation|project|task/i.test(activeMetric) ? /status|stage|type|category|operation|project|task/i
+        : /inventory|asset/i.test(activeMetric) ? /product|item|category|warehouse|location|asset/i
+          : /marketing/i.test(activeMetric) ? /campaign|channel|source|medium/i
+            : /quality|compliance/i.test(activeMetric) ? /status|compliance|quality|category|type/i
+              : /team performance/i.test(activeMetric) ? /team|employee|member|person/i
+                : /date|time|month|year/i;
+  const preferredCategory = categoryColumns.find((column) => (
+    column !== customerIdentityColumn && !/(?:id|key|email)$/i.test(column) && categoryHint.test(column)
+  ));
+  const defaultCategory = preferredCategory
+    || categoryColumns.find((column) => /date|time|month|year/i.test(column))
+    || categoryColumns.find((column) => column !== customerIdentityColumn)
+    || categoryColumns[0]
+    || "__row__";
+  const selectedCategory = categoryColumn === "__row__" || categoryColumns.includes(categoryColumn)
+    ? categoryColumn
+    : defaultCategory;
+  const defaultValue = metricNumericColumns.find((column) => /revenue|sales|income|amount|total/i.test(column))
+    || metricNumericColumns[0]
+    || (customerIdentityColumn ? "__unique_customers__" : "__record_count__");
+  const availableMeasures = activeMetricDefinition
+    ? [...metricNumericColumns, ...(customerIdentityColumn ? ["__unique_customers__"] : []), "__record_count__"]
+    : numericColumns;
+  const selectedValue = availableMeasures.includes(valueColumn) ? valueColumn : defaultValue;
+  const hasActiveMetricData = !activeMetricDefinition || activeMetricColumns.length > 0;
+  const chartData = hasActiveMetricData
+    ? getChartData(rows, selectedCategory, selectedValue, customerIdentityColumn)
+    : [];
+  const chartMeasureName = selectedValue === "__unique_customers__"
+    ? "Unique customers"
+    : selectedValue === "__record_count__"
+      ? "Records"
+      : selectedValue;
   const cards = metricNames.map((metric, index) => {
     const metricDefinition = metricPatterns.find((item) => item.matches.test(metric));
     const matchingTotal = Object.entries(totals).find(([key]) => metricDefinition?.field.test(key));
     const matchingColumn = columns.find((column) => metricDefinition?.field.test(column));
+    const isCustomerMetric = /customer|user/i.test(metric);
+    const customerIdentityColumn = matchingColumn || matchingTotal?.[0] || "";
+    const isCustomerIdentity = isCustomerMetric && /(?:id|email|name|code|key)$/i.test(customerIdentityColumn);
     let value = "No matching data";
     let detail = "Upload data with a matching field to populate this metric.";
-    if (matchingTotal) {
-      value = Number(matchingTotal[1]).toLocaleString();
-      detail = `Total ${matchingTotal[0]} from ${rows.length.toLocaleString()} records`;
-    } else if (matchingColumn && /customer|user/i.test(metric)) {
+    if (isCustomerIdentity && matchingColumn) {
       const unique = new Set(rows.map((row) => String(row[matchingColumn] ?? "").trim()).filter(Boolean));
       value = unique.size.toLocaleString();
       detail = `Unique ${matchingColumn} values`;
-    } else if (rows.length) {
-      value = rows.length.toLocaleString();
-      detail = matchingColumn ? `${matchingColumn} values across uploaded records` : "Uploaded records";
+    } else if (matchingTotal) {
+      value = Number(matchingTotal[1]).toLocaleString();
+      detail = `Total ${matchingTotal[0]} from ${rows.length.toLocaleString()} records`;
+    } else if (matchingColumn) {
+      const values = rows.map((row) => row[matchingColumn]).filter((item) => item !== null && item !== undefined && String(item).trim() !== "");
+      const numericValues = values.map(parseChartNumber);
+      if (numericValues.length && numericValues.every((item) => item !== null)) {
+        value = numericValues.reduce((sum, item) => sum + item, 0).toLocaleString();
+        detail = `Total ${matchingColumn} values`;
+      } else if (isCustomerMetric) {
+        value = new Set(values.map((item) => String(item).trim())).size.toLocaleString();
+        detail = `Unique ${matchingColumn} values`;
+      } else {
+        value = values.length.toLocaleString();
+        detail = `Records with ${matchingColumn}`;
+      }
     }
     return { metric, icon: metricDefinition?.icon || "•", value, detail, tone: index % 4 };
   });
@@ -76,6 +181,83 @@ function AdaptiveDashboard({ analysis, workspace, onAddData, user, onOpenAI }) {
           </div>
         ))}
       </div>
+      <section className="panel adaptive-chart-panel">
+        <div className="panel-heading adaptive-chart-heading">
+          <div><h2>{activeMetric ? `${activeMetric} chart` : "Explore your data"}</h2><p>Build a chart from the columns in {analysis.sourceName || "your uploaded dataset"}.</p></div>
+          <div className="adaptive-chart-controls">
+            <label>Chart type
+              <select aria-label="Chart type" value={chartType} onChange={(event) => setChartType(event.target.value)}>
+                <option value="bar">Bar chart</option>
+                <option value="line">Line chart</option>
+                <option value="area">Area chart</option>
+                <option value="pie">Pie chart</option>
+              </select>
+            </label>
+            <label>Group by
+              <select aria-label="Group by" value={selectedCategory} onChange={(event) => setCategoryColumn(event.target.value)}>
+                {categoryColumns.map((column) => <option key={column} value={column}>{column}</option>)}
+                <option value="__row__">Each row</option>
+              </select>
+            </label>
+            <label>Measure
+              <select aria-label="Measure" value={selectedValue} onChange={(event) => setValueColumn(event.target.value)}>
+                {availableMeasures.map((column) => (
+                  <option key={column} value={column}>
+                    {column === "__unique_customers__" ? "Unique customers" : column === "__record_count__" ? "Record count" : column}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </div>
+        {chartData.length ? (
+          <div className="adaptive-chart" role="img" aria-label={`Uploaded data ${chartType} chart showing ${chartMeasureName} grouped by ${selectedCategory === "__row__" ? "row" : selectedCategory}`}>
+            <ResponsiveContainer width="100%" height={300}>
+              {chartType === "pie" ? (
+                <PieChart>
+                  <Tooltip formatter={(value) => Number(value).toLocaleString()} />
+                  <Legend />
+                  <Pie data={chartData} dataKey="value" nameKey="name" outerRadius={100} paddingAngle={2}>
+                    {chartData.map((item, index) => <Cell key={item.name} fill={chartColors[index % chartColors.length]} />)}
+                  </Pie>
+                </PieChart>
+              ) : (
+                chartType === "line" ? (
+                  <LineChart data={chartData} margin={{ top: 8, right: 12, left: 4, bottom: 8 }}>
+                    <CartesianGrid vertical={false} stroke="#edf0f5" />
+                    <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: "#8d96a8", fontSize: 11 }} />
+                    <YAxis axisLine={false} tickLine={false} tick={{ fill: "#8d96a8", fontSize: 11 }} />
+                    <Tooltip />
+                    <Line type="monotone" dataKey="value" name={chartMeasureName} stroke="#3568e7" strokeWidth={3} />
+                  </LineChart>
+                ) : chartType === "area" ? (
+                  <AreaChart data={chartData} margin={{ top: 8, right: 12, left: 4, bottom: 8 }}>
+                    <CartesianGrid vertical={false} stroke="#edf0f5" />
+                    <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: "#8d96a8", fontSize: 11 }} />
+                    <YAxis axisLine={false} tickLine={false} tick={{ fill: "#8d96a8", fontSize: 11 }} />
+                    <Tooltip />
+                    <Area type="monotone" dataKey="value" name={chartMeasureName} stroke="#3568e7" fill="#dfe8ff" />
+                  </AreaChart>
+                ) : (
+                  <BarChart data={chartData} margin={{ top: 8, right: 12, left: 4, bottom: 8 }}>
+                    <CartesianGrid vertical={false} stroke="#edf0f5" />
+                    <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: "#8d96a8", fontSize: 11 }} />
+                    <YAxis axisLine={false} tickLine={false} tick={{ fill: "#8d96a8", fontSize: 11 }} />
+                    <Tooltip />
+                    <Bar dataKey="value" name={chartMeasureName} fill="#5680e8" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                )
+              )}
+            </ResponsiveContainer>
+          </div>
+        ) : (
+          <p className="adaptive-chart-empty">
+            {!hasActiveMetricData
+              ? `No columns related to ${activeMetric} were found in this dataset.`
+              : "No data available to chart for this metric."}
+          </p>
+        )}
+      </section>
       <section className="adaptive-main-grid">
         <div className="panel adaptive-panel">
           <div className="panel-heading">
@@ -114,7 +296,7 @@ function Dashboard({ analysis, workspace, onAddData, user, onOpenAI }) {
   const [selectedMonth, setSelectedMonth] = useState(null);
 
   if (!analysis) return <EmptyDashboard onAddData={onAddData} />;
-  if (workspace?.metrics?.length) return <AdaptiveDashboard analysis={analysis} workspace={workspace} onAddData={onAddData} user={user} onOpenAI={onOpenAI} />;
+  if (workspace?.metrics?.length) return <AdaptiveDashboard key={workspace.metrics.join("|")} analysis={analysis} workspace={workspace} onAddData={onAddData} user={user} onOpenAI={onOpenAI} />;
 
   const chartData = analysis?.byDate?.length ? analysis.byDate : revenueTrend;
   const chartRows = analysis?.rows?.length ? analysis.rows : salesData;

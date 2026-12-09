@@ -305,7 +305,7 @@ function createWhatsAppMessagePayload(recipient, mediaId, filename) {
   };
 }
 
-function receiveWhatsAppReport(req, res, next) {
+function receiveReportAttachment(req, res, next) {
   uploadReport.single("report")(req, res, (error) => {
     if (!error) return next();
     const status = error.code === "LIMIT_FILE_SIZE" ? 413 : 400;
@@ -1113,7 +1113,7 @@ app.delete("/api/files", requireAuth, async (req, res) => {
 });
 
 app.post("/api/chat", requireAuth, async (req, res) => {
-  const { question, fileId } = req.body || {};
+  const { question, fileId, data: submittedData } = req.body || {};
   if (typeof question !== "string" || !question.trim() || question.length > 4000) {
     return res.status(400).json({ error: "Question must be 1–4000 characters." });
   }
@@ -1124,6 +1124,8 @@ app.post("/api/chat", requireAuth, async (req, res) => {
       const ownedDataset = await loadOwnedDataset(fileId, userId(req));
       if (ownedDataset.error) return res.status(ownedDataset.status).json({ error: ownedDataset.error });
       dataset = ownedDataset;
+    } else if (submittedData && typeof submittedData === "object" && !Array.isArray(submittedData)) {
+      dataset = submittedData;
     }
     const history = await ChatMessage.find({ userId: userId(req), fileId }).sort({ createdAt: -1 }).limit(10).lean();
     const answer = await askGemini(question, dataset, history.reverse());
@@ -1172,6 +1174,45 @@ app.get("/api/reports", requireAuth, async (req, res) => {
   return res.json(reports);
 });
 
+app.post("/api/reports/email", requireAuth, (req, res, next) => {
+  if (!mailTransport) {
+    return res.status(503).json({
+      error: "Email report delivery is not configured. Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, and SMTP_FROM in the backend environment.",
+    });
+  }
+  return next();
+}, receiveReportAttachment, async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: "Select a PDF, Word, or PowerPoint report to send." });
+  const recipient = typeof req.body.recipient === "string" ? req.body.recipient.trim() : "";
+  if (recipient.length > 254 || !/^\S+@\S+\.\S+$/.test(recipient)) {
+    return res.status(400).json({ error: "Enter a valid email address." });
+  }
+  if (req.body.consent !== "true") {
+    return res.status(400).json({ error: "Confirm that the recipient agreed to receive this report by email." });
+  }
+
+  const extension = path.extname(req.file.originalname).toLowerCase();
+  const mimeType = reportMimeTypes[extension];
+  if (!mimeType || req.file.mimetype !== mimeType) {
+    return res.status(400).json({ error: "The report must be a PDF, Word (.docx), or PowerPoint (.pptx) file." });
+  }
+  const filename = path.basename(req.file.originalname).replace(/[\r\n"]/g, "_").slice(0, 120);
+
+  try {
+    await mailTransport.sendMail({
+      from: SMTP_FROM,
+      to: recipient,
+      subject: "Your SME DataWise report",
+      text: "Your requested SME DataWise report is attached.",
+      attachments: [{ filename, content: req.file.buffer, contentType: mimeType }],
+    });
+    return res.json({ ok: true });
+  } catch (error) {
+    console.error("Could not email generated report:", error.message);
+    return res.status(502).json({ error: "Email could not deliver this report. Check SMTP settings and try again." });
+  }
+});
+
 app.post("/api/reports/whatsapp", requireAuth, (req, res, next) => {
   if (!WHATSAPP_ACCESS_TOKEN || !WHATSAPP_PHONE_NUMBER_ID) {
     return res.status(503).json({
@@ -1182,7 +1223,7 @@ app.post("/api/reports/whatsapp", requireAuth, (req, res, next) => {
     return res.status(503).json({ error: "WhatsApp Cloud API settings are invalid. Check the phone number ID and Graph API version." });
   }
   return next();
-}, receiveWhatsAppReport, async (req, res) => {
+}, receiveReportAttachment, async (req, res) => {
   if (!req.file) return res.status(400).json({ error: "Select a PDF, Word, or PowerPoint report to send." });
   const recipient = normalizeWhatsAppRecipient(req.body.recipient);
   if (!recipient) return res.status(400).json({ error: "Enter a valid WhatsApp number with its country code." });
@@ -1248,8 +1289,20 @@ app.delete("/api/reports/:reportId", requireAuth, async (req, res) => {
   return res.status(204).end();
 });
 
-app.post("/api/anomalies", requireAuth, (req, res) => {
-  const rows = req.body.data?.rows || [];
+app.post("/api/anomalies", requireAuth, async (req, res) => {
+  const { fileId, data: submittedData } = req.body || {};
+  let dataset = submittedData;
+  if (fileId) {
+    try {
+      const ownedDataset = await loadOwnedDataset(fileId, userId(req));
+      if (ownedDataset.error) return res.status(ownedDataset.status).json({ error: ownedDataset.error });
+      dataset = ownedDataset;
+    } catch (error) {
+      console.error("Could not load dataset for anomaly analysis:", error.message);
+      return res.status(500).json({ error: "Could not load the dataset for analysis." });
+    }
+  }
+  const rows = Array.isArray(dataset?.rows) ? dataset.rows : [];
   const values = rows.map((row) => Number(row.revenue || row.sales || row.amount || 0)).filter(Boolean);
   const mean = values.reduce((sum, value) => sum + value, 0) / (values.length || 1);
   const deviation = Math.sqrt(values.reduce((sum, value) => sum + ((value - mean) ** 2), 0) / (values.length || 1));

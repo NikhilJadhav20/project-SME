@@ -2,6 +2,28 @@ import { useEffect, useState } from "react";
 import { API_URL } from "../config";
 import InsightReport from "./InsightReport";
 
+async function parseApiResponse(response, fallbackMessage) {
+  let result;
+  try {
+    result = await response.json();
+  } catch {
+    if (!response.ok) {
+      throw new Error(`Backend returned HTTP ${response.status} without a JSON error. Check the API URL and backend logs.`);
+    }
+    throw new Error("Backend returned an unreadable response.");
+  }
+  if (!response.ok) throw new Error(result.error || `${fallbackMessage} (HTTP ${response.status}).`);
+  return result;
+}
+
+function compactAnalysis(analysis) {
+  return {
+    rows: Array.isArray(analysis?.rows) ? analysis.rows.slice(0, 100) : [],
+    columns: Array.isArray(analysis?.columns) ? analysis.columns : [],
+    totals: analysis?.totals || {},
+  };
+}
+
 function ChatPanel({ analysis, workspace, user, token, onClose }) {
   const [messages, setMessages] = useState([]);
   const [question, setQuestion] = useState("");
@@ -40,13 +62,15 @@ function ChatPanel({ analysis, workspace, user, token, onClose }) {
     setMessages((current) => [...current, { role: "user", content: prompt }]);
     setBusy(true);
     try {
+      const requestBody = { question: prompt };
+      if (analysis?.fileId) requestBody.fileId = analysis.fileId;
+      else if (analysis) requestBody.data = compactAnalysis(analysis);
       const response = await fetch(`${API_URL}/api/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ question: prompt, fileId: analysis?.fileId, data: analysis }),
+        body: JSON.stringify(requestBody),
       });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || "I could not answer that yet.");
+      const result = await parseApiResponse(response, "I could not answer that yet");
       setMessages((current) => [...current, { role: "assistant", content: result.answer || result.error || "I could not answer that yet." }]);
     } catch (error) {
       setMessages((current) => [...current, { role: "assistant", content: error.message || "Backend is offline. Start the backend server on port 5000 and try again." }]);
@@ -60,16 +84,15 @@ function ChatPanel({ analysis, workspace, user, token, onClose }) {
     setBusy(true);
     try {
       const endpoint = type === "report" ? "/api/report" : "/api/anomalies";
-      const requestBody = type === "report"
-        ? { data: analysis, fileId: analysis.fileId }
-        : { data: analysis };
+      const requestBody = analysis.fileId
+        ? { fileId: analysis.fileId }
+        : { data: compactAnalysis(analysis) };
       const response = await fetch(`${API_URL}${endpoint}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify(requestBody),
       });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || "Could not run this analysis.");
+      const result = await parseApiResponse(response, "Could not run this analysis");
       setMessages((current) => [...current, {
         role: "assistant",
         content: type === "report" ? result.report : `${result.message}\n${result.anomalies?.map((item) => JSON.stringify(item)).join("\n") || ""}`,

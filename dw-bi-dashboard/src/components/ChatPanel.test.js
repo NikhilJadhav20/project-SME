@@ -41,7 +41,7 @@ test("loads the selected dataset's persisted chat and sends with its auth and fi
   await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(`${API_URL}/api/chat`, expect.objectContaining({
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: "Bearer session-token" },
-    body: JSON.stringify({ question: "Summarize sales", fileId: "file-42", data: analysis }),
+    body: JSON.stringify({ question: "Summarize sales", fileId: "file-42" }),
   })));
 });
 
@@ -69,9 +69,54 @@ test("generates a file-scoped report and exports the exact backend report text",
   expect(await screen.findByText(/Report report-456/)).toBeInTheDocument();
   await waitFor(() => {
     const reportRequest = global.fetch.mock.calls.find(([url]) => url.endsWith("/api/report"));
-    expect(JSON.parse(reportRequest[1].body)).toMatchObject({ fileId: "file-123", data: analysis });
+    expect(JSON.parse(reportRequest[1].body)).toEqual({ fileId: "file-123" });
   });
 
   fireEvent.click(screen.getByRole("button", { name: "PDF" }));
   await waitFor(() => expect(downloadReportAsPdf).toHaveBeenCalledWith(generatedReport, analysis, undefined));
+});
+
+test("shows backend HTTP failures instead of a generic analysis message", async () => {
+  global.fetch = jest.fn((url) => {
+    if (url.includes("/api/chat/history")) {
+      return Promise.resolve({ ok: true, json: async () => [] });
+    }
+    return Promise.resolve({
+      ok: false,
+      status: 503,
+      json: async () => { throw new Error("Response is not JSON"); },
+    });
+  });
+
+  render(<ChatPanel analysis={{ rows: [{ revenue: 12 }] }} token="session-token" />);
+  fireEvent.click(await screen.findByRole("button", { name: /find anomalies/i }));
+
+  expect(await screen.findByText(/Backend returned HTTP 503 without a JSON error/i)).toBeInTheDocument();
+});
+
+test("sends a saved dataset ID instead of its large rows for anomaly analysis", async () => {
+  const analysis = {
+    fileId: "file-large",
+    rows: Array.from({ length: 1200 }, (_, index) => ({ revenue: index, description: "x".repeat(2000) })),
+  };
+  global.fetch = jest.fn((url) => {
+    if (url.includes("/api/chat/history")) {
+      return Promise.resolve({ ok: true, json: async () => [] });
+    }
+    return Promise.resolve({
+      ok: true,
+      json: async () => ({ message: "No strong anomalies found.", anomalies: [] }),
+    });
+  });
+
+  render(<ChatPanel analysis={analysis} token="session-token" />);
+  const anomalyButton = await screen.findByRole("button", { name: /find anomalies/i });
+  await waitFor(() => expect(anomalyButton).toBeEnabled());
+  fireEvent.click(anomalyButton);
+
+  await waitFor(() => {
+    const request = global.fetch.mock.calls.find(([url]) => url.endsWith("/api/anomalies"));
+    expect(request).toBeDefined();
+    expect(JSON.parse(request[1].body)).toEqual({ fileId: "file-large" });
+  });
 });

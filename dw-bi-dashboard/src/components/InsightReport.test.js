@@ -73,3 +73,29 @@ test("sends a selected report format to an opted-in WhatsApp number", async () =
   expect(options.body.get("consent")).toBe("true");
   expect(options.body.get("report").name).toMatch(/sme-datawise-report-.*\.pdf$/);
 });
+
+test("sends a selected report format to an opted-in email address", async () => {
+  const report = "## Weekly executive report\nRevenue grew 12%.";
+  downloadReportAsPdf.mockResolvedValue(new Blob(["pdf-report"], { type: "application/pdf" }));
+  global.fetch = jest.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({ ok: true }),
+  });
+  render(<InsightReport content={report} token="session-token" />);
+
+  fireEvent.click(screen.getByRole("button", { name: "Send by email" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Recipient email" }), {
+    target: { value: "recipient@example.com" },
+  });
+  fireEvent.click(screen.getByRole("checkbox", { name: /recipient has agreed/i }));
+  fireEvent.click(screen.getByRole("button", { name: "Send report" }));
+
+  expect(await screen.findByText("Report sent to recipient@example.com.")).toBeInTheDocument();
+  const [url, options] = global.fetch.mock.calls[0];
+  expect(url).toBe(`${API_URL}/api/reports/email`);
+  expect(options.method).toBe("POST");
+  expect(options.headers).toEqual({ Authorization: "Bearer session-token" });
+  expect(options.body.get("recipient")).toBe("recipient@example.com");
+  expect(options.body.get("consent")).toBe("true");
+  expect(options.body.get("report").name).toMatch(/sme-datawise-report-.*\.pdf$/);
+});

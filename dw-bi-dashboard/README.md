@@ -34,6 +34,11 @@ The backend `.env.example` documents SMTP and optional AI provider settings, plu
 - Dashboard navigation and KPI cards reflect only the active workspace's selected metrics; saved uploads restore when that workspace is opened again. Use **Edit** beside the workspace selector to change its metrics, or **＋ New** to set up another domain.
 - AI reports can be downloaded as PDF, Word, or PowerPoint; exports include branded headings, bold section titles, selected-metric summaries and visual comparisons, with PowerPoint also providing a full-slide chart and recommendation pages.
 - AI reports can also be sent as PDF, Word, or PowerPoint to an opted-in WhatsApp number. The report file and caption use the configured business name; the actual sender name is the approved WhatsApp Business profile name.
+- AI reports can also be sent by email as PDF, Word, or PowerPoint to an opted-in recipient using the backend SMTP configuration.
+
+## Email report delivery
+
+The **Send by email** report option uses the same backend SMTP credentials as account verification. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM` in the backend `.env` or hosting-provider secret settings, then restart or redeploy the backend. SMTP credentials must stay server-side; do not put them in the frontend or share them in chat.
 
 ## WhatsApp report delivery
 

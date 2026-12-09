@@ -91,6 +91,18 @@
 @media (max-width: 1000px) { .adaptive-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }.adaptive-main-grid { grid-template-columns: 1fr; } }
 @media (max-width: 650px) { .adaptive-kpi-grid { grid-template-columns: 1fr; gap: 10px; }.adaptive-kpi { min-height: 105px; }.adaptive-panel { padding: 16px 14px; }.adaptive-empty-note { margin-top: 12px; } }
 .kpi-product { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.adaptive-chart-panel { margin: 16px 0; padding: 20px 22px; }
+.adaptive-chart-heading { align-items: flex-start; gap: 18px; }
+.adaptive-chart-controls { display: flex; flex-wrap: wrap; gap: 10px; }
+.adaptive-chart-controls label { display: grid; gap: 5px; color: #718099; font-size: 10px; font-weight: 600; }
+.adaptive-chart-controls select { min-width: 125px; max-width: 190px; padding: 8px 28px 8px 10px; border: 1px solid #e0e7f1; border-radius: 7px; color: #40506c; background: #fff; font: inherit; font-size: 11px; }
+.adaptive-chart { min-width: 0; margin-top: 12px; }
+.adaptive-chart-empty { margin: 20px 0 4px; color: #8290a5; font-size: 12px; }
+.dark-mode .adaptive-chart-controls label { color: #aab7cf; }
+.dark-mode .adaptive-chart-controls select { border-color: #293653; color: #dce5fa; background: #10192f; }
+.dark-mode .adaptive-chart-empty { color: #aab7cf; }
+@media (max-width: 800px) { .adaptive-chart-heading { flex-direction: column; }.adaptive-chart-controls { width: 100%; }.adaptive-chart-controls label { flex: 1 1 130px; }.adaptive-chart-controls select { width: 100%; max-width: none; } }
+@media (max-width: 650px) { .adaptive-chart-panel { padding: 16px 14px; }.adaptive-chart { margin: 8px -8px 0; } }
 .login-page { min-height: 100vh; display: grid; grid-template-columns: minmax(420px, .95fr) 1.05fr; background: #f7f9fc; }
 .login-visual { position: relative; overflow: hidden; padding: 34px 8%; color: #fff; background: #101b36; display: flex; flex-direction: column; justify-content: space-between; }
 .login-visual:after { content: ''; position: absolute; width: 390px; height: 390px; right: -160px; bottom: -125px; border: 1px solid rgba(105,148,255,.24); border-radius: 50%; box-shadow: 0 0 0 42px rgba(105,148,255,.045), 0 0 0 84px rgba(105,148,255,.035), 0 0 0 126px rgba(105,148,255,.025); }
